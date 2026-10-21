@@ -123,6 +123,9 @@ idealens run docs.jsonl -o scores.jsonl --backend tinker
 
 In Python, `il.Detector("IdeaLens", backend="tinker")`. ProseLens works the same way (`--model ProseLens`).
 
+Tinker retires old versions of its SDK. If a run stops with "Your Tinker SDK version is no longer supported" (or warns
+that it is outdated), upgrade the client with `pip install -U tinker`; `idealens[tinker]` needs version 0.33.1 or later.
+
 ### Which detector?
 
 | You want | Use |

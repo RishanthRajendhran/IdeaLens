@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "idealens"
-version = "0.1.6"
+version = "0.1.7"
 description = "Detect whether a document's ideas came from a person or an AI model (IdeaLens), and related detectors."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -27,7 +27,7 @@ vllm = ["vllm==0.21.*", "transformers>=5.15", "xgrammar==0.2.1"]
 vertex = ["google-auth>=2.20", "google-cloud-storage>=2.10"]
 openai = ["openai>=1.40"]
 anthropic = ["anthropic>=1.0"]
-tinker = ["tinker>=0.25"]
+tinker = ["tinker>=0.33.1"]
 weborganizer = ["torch>=2.4", "transformers>=5.15"]
 dev = ["pytest>=8"]
 all = ["idealens[hf,vllm,vertex,weborganizer,openai,anthropic,tinker]"]

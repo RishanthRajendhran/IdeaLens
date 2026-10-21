@@ -61,10 +61,12 @@ servers. Your laptop only sends the outline and reads back a score.
 ```bash
 python -m venv idealens-env && source idealens-env/bin/activate
 pip install "idealens[tinker]"
-huggingface-cli login
 export TINKER_API_KEY=...
 export GEMINI_API_KEY=...
 ```
+
+Tinker retires old versions of its SDK. If a run stops with "Your Tinker SDK version is no longer supported", run
+`pip install -U tinker` (`idealens[tinker]` needs version 0.33.1 or later).
 
 **Step 3: price it, then run it.**
 
@@ -107,7 +109,6 @@ weights are a 66 GB download, cached after the first run.
 
 ```bash
 pip install "idealens[vllm]"
-huggingface-cli login
 export GEMINI_API_KEY=...
 idealens run docs.jsonl -o scores.jsonl
 ```
@@ -319,6 +320,7 @@ for r, o in zip(records, outlines):
 
 | Symptom | Cause and fix |
 |---|---|
+| "Your Tinker SDK version is no longer supported" (or "outdated") | Tinker retires old SDK versions: `pip install -U tinker` (`idealens[tinker]` needs 0.33.1 or later) |
 | "the weights take 59 GiB, but vLLM may use ..." | the GPU is too small: use an 80 GB GPU, `--backend tinker`, or a smaller model |
 | "no Vertex credentials" | `gcloud auth application-default login` and `GOOGLE_CLOUD_PROJECT`, or set `VERTEX_API_KEY` |
 | every record has a `warnings` entry about the extractor | you are not using Gemini 3.7 Flash; results are still valid, but calibrate on your domain for a guaranteed false-positive rate |

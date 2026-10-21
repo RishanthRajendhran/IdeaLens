@@ -270,3 +270,38 @@ def test_help_and_package_carry_the_citation():
     assert "arXiv:2610.06778" in idealens.CITATION and "Rajendhran" in idealens.CITATION
     help_text = cli.build_parser().format_help()
     assert "https://arxiv.org/abs/2610.06778" in help_text and "@article{idealens2026" in help_text
+
+
+def test_outdated_tinker_sdk_gets_an_actionable_message(monkeypatch):
+    """Tinker answers old clients with a 400 ("SDK version is no longer supported"); the user should be told what to do."""
+    import sys
+    import types
+
+    from idealens import registry
+    from idealens.backends import tinker as tb
+
+    class FakeBadRequest(Exception):
+        pass
+
+    fake = types.ModuleType("tinker")
+    fake.__version__ = "0.25.0"
+
+    class ServiceClient:
+        def create_sampling_client(self, model_path):
+            raise FakeBadRequest("Error code: 400 - {'detail': 'Your Tinker SDK version is no longer supported. "
+                                 "Please upgrade to the latest version.'}")
+
+    fake.ServiceClient = ServiceClient
+    monkeypatch.setitem(sys.modules, "tinker", fake)
+    with pytest.raises(RuntimeError) as e:
+        tb.TinkerBackend(registry.get("ProseLens"))
+    msg = str(e.value)
+    assert "0.25.0" in msg and "pip install -U tinker" in msg and "0.33.1" in msg
+
+    # an unrelated failure is passed through untouched
+    class Other(ServiceClient):
+        def create_sampling_client(self, model_path):
+            raise ValueError("checkpoint not found")
+    fake.ServiceClient = Other
+    with pytest.raises(ValueError, match="checkpoint not found"):
+        tb.TinkerBackend(registry.get("ProseLens"))

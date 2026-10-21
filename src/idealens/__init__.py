@@ -20,7 +20,7 @@ from .outline import Outline
 from .registry import MODELS, DEFAULT_MODEL
 from .thresholds import Thresholds
 
-__version__ = "0.1.6"
+__version__ = "0.1.7"
 CITATION = r"""@article{idealens2026,
   title         = {IdeaLens: Detecting AI Ideas in Long-form Writing},
   author        = {Rajendhran, Rishanth and Choi, Minjoon and Russell, Jenna and Namuduri, Ramya and B{\"o}l{\"o}ni-Turgut, Deniz and Karpinska, Marzena and Wieting, John and Iyyer, Mohit},

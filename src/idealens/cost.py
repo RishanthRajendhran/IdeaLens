@@ -45,9 +45,9 @@ PRICES = {
 # measured scoring throughput (one A100 80GB, IdeaLens-NoParaphrase calibration outlines)
 SCORING_TOKENS_PER_S = {"vllm": 26_585, "hf": 2.79 * 640}
 # Tinker bills prefill per token; the backend reads each input twice (once per label). List price for
-# Nemotron-3.5-Lightning-30B-A3B as of 2026-10-02 (tinker-docs.thinkingmachines.ai/tinker/models/); Tinker sometimes runs
-# discounts, so this is an upper bound.
-TINKER_PREFILL_USD_PER_M = 0.39
+# Nemotron-3.5-Lightning-30B-A3B as of 2026-10-21 (tinker-docs.thinkingmachines.ai/tinker/models/); Tinker sometimes runs
+# discounts (a 50% limited-time one was listed on that date), so this is an upper bound.
+TINKER_PREFILL_USD_PER_M = 0.368
 TINKER_PASSES = 2
 
 
