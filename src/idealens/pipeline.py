@@ -13,6 +13,8 @@ from __future__ import annotations
 from .classify import classify as _classify, force_fit as _force_fit
 from . import formats as F
 from .extract import extract
+from .inkling import InklingProvider, is_inkling_provider
+from .providers import make as make_provider
 
 
 def resolve_formats(texts, given, urls=None, classify_method="llm", force_fit=False, check_format=False,
@@ -62,6 +64,55 @@ def run(texts, detector, formats=None, urls=None, ids=None, topics=None, groups=
     n = len(texts)
     given = list(formats) if isinstance(formats, (list, tuple)) else [formats] * n
     doc_model = detector.spec.input == "document"
+    use_inkling_single_pass = (not doc_model) and is_inkling_provider(provider)
+    if use_inkling_single_pass:
+        prov = provider if isinstance(provider, InklingProvider) else make_provider(provider)
+        fmts: list[F.FormatAssignment | None] = [None] * n
+        extract_inputs: list[str | F.FormatAssignment | None] = [None] * n
+        forced_orig: dict[int, str] = {}
+        checks: dict[int, dict] = {}
+        for i, g in enumerate(given):
+            if g in (None, ""):
+                # Single-pass Format: Auto + outline extraction
+                extract_inputs[i] = None
+                continue
+            try:
+                fmts[i] = F.user_format(g)
+                extract_inputs[i] = fmts[i]
+            except F.OutOfScopeFormat as e:
+                if not force_fit:
+                    fmts[i] = F.FormatAssignment(None, "user", original=e.label, error="out_of_scope (use force_fit)")
+                    extract_inputs[i] = fmts[i]
+                else:
+                    forced_orig[i] = e.label
+                    extract_inputs[i] = None
+        outlines = extract(texts, extract_inputs, provider=prov, few_shot=False, mode=mode, workers=workers, log=log)
+        for i, o in enumerate(outlines):
+            if fmts[i] is None:
+                err = (o.meta or {}).get("error")
+                fmts[i] = F.FormatAssignment(
+                    o.format,
+                    prov.name,
+                    forced=(i in forced_orig),
+                    original=forced_orig.get(i),
+                    error=err if o.format is None else None,
+                    meta={"provider": prov.name, "model": prov.model, "usage": (o.meta or {}).get("usage"),
+                          "single_pass": True},
+                )
+        if check_format:
+            for i, o in enumerate(outlines):
+                if fmts[i] is not None and fmts[i].method == "user" and fmts[i].format:
+                    pred = (o.meta or {}).get("predicted_format")
+                    if pred is not None:
+                        checks[i] = {"classifier_format": pred, "classifier_label": pred,
+                                     "agrees": pred == fmts[i].format}
+        recs = detector.score_outlines(outlines, format=fmts, topic=topics, groups=groups, ids=ids,
+                                       forced_format=[bool(f and f.forced) for f in fmts])
+        for r, o in zip(recs, outlines):
+            r["outline"] = o.to_dict()
+        for i, c in checks.items():
+            recs[i]["format_check"] = c
+        return recs
     fmts, checks = resolve_formats(texts, given, urls, classify_method, force_fit, check_format, provider, mode,
                                    workers, log, need=not doc_model)
     if doc_model:

@@ -11,8 +11,11 @@ cut only; their per-format verdicts are left empty. With force_fit=False they co
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+
 from . import formats as F
 from . import parse, prompts, runner
+from .inkling import InklingProvider, extract_format_only, is_inkling_provider
 from .providers import make as make_provider
 
 WEBORGANIZER = "WebOrganizer/FormatClassifier"
@@ -26,10 +29,35 @@ def classify(texts, urls=None, method: str = "llm", force_fit: bool = True, prov
     if len(urls) != len(texts):
         raise ValueError("urls must match texts")
     if method == "llm":
+        if is_inkling_provider(provider):
+            return _inkling(texts, force_fit, provider, mode, workers, log)
         return _llm(texts, urls, force_fit, provider, mode, workers, log)
     if method == "weborganizer":
         return _encoder(texts, urls, force_fit, device, batch_size, log)
-    raise ValueError("method must be 'llm' or 'weborganizer'")
+    if method in ("inkling", "inkling-paraphrased"):
+        prov = provider if isinstance(provider, InklingProvider) else make_provider(method)
+        return _inkling(texts, force_fit, prov, mode, workers, log)
+    raise ValueError("method must be 'llm', 'weborganizer', 'inkling', or 'inkling-paraphrased'")
+
+
+def _inkling(texts, force_fit, provider, mode, workers, log):
+    if mode == "batch":
+        raise NotImplementedError("Inkling classification has no batch mode; use mode='online'")
+    prov = provider if isinstance(provider, InklingProvider) else make_provider(provider)
+    log(f"format classifier: {prov.name} ({prov.model}) on {len(texts):,} documents")
+
+    def one(text):
+        r = prov.classify_one(text)
+        meta = {"provider": prov.name, "model": prov.model, "usage": r.usage, "raw": (r.text or "")[:200]}
+        if r.text is None:
+            return F.FormatAssignment(None, prov.name, error=r.error or "no reply", meta=meta)
+        fmt = extract_format_only(r.text)
+        if fmt is None:
+            return F.FormatAssignment(None, prov.name, error="unreadable classifier reply", meta=meta)
+        return F.FormatAssignment(fmt, prov.name, forced=False, meta=meta)
+
+    with ThreadPoolExecutor(max(1, workers)) as ex:
+        return list(ex.map(one, texts))
 
 
 def _llm(texts, urls, force_fit, provider, mode, workers, log):
@@ -132,6 +160,13 @@ def force_fit(texts, urls=None, labels=None, method: str = "llm", provider=None,
         res = _encoder(texts, urls, True, device, batch_size, log)  # always one of the eight when force-fitting
         return [F.FormatAssignment(r.format, "weborganizer", forced=True, original=lab, probabilities=r.probabilities,
                                    meta=r.meta) for r, lab in zip(res, labels)]
+    if method in ("inkling", "inkling-paraphrased") or is_inkling_provider(provider):
+        prov = provider if isinstance(provider, InklingProvider) else make_provider(
+            method if method in ("inkling", "inkling-paraphrased") else provider
+        )
+        res = _inkling(texts, True, prov, mode, workers, log)
+        return [F.FormatAssignment(r.format, prov.name, forced=True, original=lab, error=r.error, meta=r.meta)
+                for r, lab in zip(res, labels)]
     prov = provider if provider is not None and not isinstance(provider, str) else make_provider(provider or "gemini")
     rep = runner.run(prov, {i: prompts.force_fit_prompt(t, u) for i, (t, u) in enumerate(zip(texts, urls))},
                      mode, workers, log, "idealens_force_fit")

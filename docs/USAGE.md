@@ -202,12 +202,39 @@ call failed are retried on the next run; the failed attempts are kept in `<outpu
 If your documents can't be sent to a commercial API, run the outline extractor yourself on any OpenAI-compatible
 server (vLLM, Ollama, ...) and score locally on vLLM. Nothing leaves your machines.
 
+For a dedicated open-weights extractor trained specifically for IdeaLens, use
+[IdeaLens-Extractor-Inkling-2-Mini](https://huggingface.co/rishanthrajendhran/IdeaLens-Extractor-Inkling-2-Mini) (raw,
+drop-in replacement for Gemini 3.7 Flash) or
+[IdeaLens-Extractor-Inkling-2-Mini-Paraphrased](https://huggingface.co/rishanthrajendhran/IdeaLens-Extractor-Inkling-2-Mini-Paraphrased):
+
+```bash
+# Serve thinkingmachines/Inkling-2-Mini with the LoRA adapter via vLLM (>= 32 GB VRAM)
+vllm serve thinkingmachines/Inkling-2-Mini \
+  --tensor-parallel-size 1 \
+  --enable-lora \
+  --lora-modules idealens-extractor=./peft_adapter \
+  --reasoning-parser inkling
+
+# Run single-pass format classification + outline extraction against the local GPU server
+idealens run docs.jsonl -o scores.jsonl \
+  --provider inkling \
+  --base-url http://localhost:8000/v1 \
+  --llm-model idealens-extractor
+```
+
+Or run a general open model on any OpenAI-compatible endpoint:
+
 ```bash
 # in one terminal: serve an open model with an OpenAI-compatible API
 vllm serve <open-model> --port 8000
 # in another
 idealens run docs.jsonl -o scores.jsonl --provider compatible --base-url http://localhost:8000/v1 --llm-model <open-model>
 ```
+
+Both Inkling extractors also run on Tinker (no GPU needed, free tier as of 2026-12-26) with `--provider inkling --backend tinker`
+(or `--provider inkling-paraphrased`). By default `idealens` applies the shipped Gemini thresholds; pass `--thresholds inkling`
+(or `--thresholds inkling-paraphrased`) to opt into the extractor's own 80K-calibrated thresholds. See the README for the full
+4-quadrant results table and threshold tradeoffs.
 
 Two caveats. The published thresholds were fitted on Gemini 3.7 Flash outlines, so with another extractor every
 record carries a warning and the 1% false-positive rate is no longer guaranteed; calibrate on your own human documents

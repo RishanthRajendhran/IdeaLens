@@ -54,7 +54,10 @@ def make(name: str = DEFAULT_PROVIDER, model: str | None = None, **kw) -> Provid
     if name == "anthropic":
         from .anthropic import Claude
         return Claude(model=model, **kw)
+    if name in ("inkling", "inkling-paraphrased"):
+        from ..inkling import InklingProvider
+        return InklingProvider(name=name, model=model, **kw)
     raise ValueError(f"unknown provider {name!r}; use one of {', '.join(PROVIDERS)}")
 
 
-PROVIDERS = ("gemini", "vertex", "openai", "anthropic", "openrouter", "compatible")
+PROVIDERS = ("gemini", "vertex", "openai", "anthropic", "openrouter", "compatible", "inkling", "inkling-paraphrased")

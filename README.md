@@ -49,6 +49,7 @@ The models and datasets are public: no access request and no Hugging Face login 
 | `anthropic` | `ANTHROPIC_API_KEY` |
 | `openrouter` | `OPENROUTER_API_KEY` |
 | `compatible` | `--base-url` and, if the endpoint needs one, `--api-key` |
+| `inkling` / `inkling-paraphrased` | `TINKER_API_KEY` (default, free tier on Tinker as of 2026-12-26), or `--base-url` for a local GPU vLLM server |
 
 The logistic models embed outlines with OpenAI's `text-embedding-3-large`, so they also need `OPENAI_API_KEY`.
 Tinker scoring (`--backend tinker`) needs `TINKER_API_KEY`.
@@ -122,6 +123,28 @@ idealens run docs.jsonl -o scores.jsonl --backend tinker
 ```
 
 In Python, `il.Detector("IdeaLens", backend="tinker")`. ProseLens works the same way (`--model ProseLens`).
+
+To avoid paying for Gemini/LLM outline extraction too, pass `--provider inkling` (raw extractor, drop-in replacement for
+Gemini 3.7 Flash) or `--provider inkling-paraphrased` (source-independent paraphrased outlines). Both are fine-tuned
+LoRA adapters on `thinkingmachines/Inkling-2-Mini`, run single-pass format classification + outline extraction, and are
+hosted on Tinker (free tier as of 2026-12-26):
+
+```bash
+# Single-pass Inkling raw extractor + IdeaLens scorer on Tinker (shipped Gemini thresholds by default)
+idealens run docs.jsonl -o scores.jsonl --provider inkling --backend tinker
+
+# Opt into the extractor's own 80K-calibrated thresholds (recommended with --scheme per_format)
+idealens run docs.jsonl -o scores.jsonl --provider inkling --backend tinker --thresholds inkling --scheme per_format
+
+# Paraphrased variant (recommended with its own calibrated thresholds)
+idealens run docs.jsonl -o scores.jsonl --provider inkling-paraphrased --backend tinker --thresholds inkling-paraphrased
+```
+
+For local GPU serving (vLLM, `>= 32 GB` VRAM recommended), download the adapter from
+[IdeaLens-Extractor-Inkling-2-Mini](https://huggingface.co/rishanthrajendhran/IdeaLens-Extractor-Inkling-2-Mini) or
+[IdeaLens-Extractor-Inkling-2-Mini-Paraphrased](https://huggingface.co/rishanthrajendhran/IdeaLens-Extractor-Inkling-2-Mini-Paraphrased),
+serve `thinkingmachines/Inkling-2-Mini` with `--enable-lora`, and pass `--base-url http://localhost:8000/v1 --llm-model idealens-extractor`
+alongside `--provider inkling` (or `inkling-paraphrased`). See the model cards for full vLLM setup and `tinker_cookbook` key remapping.
 
 Tinker retires old versions of its SDK. If a run stops with "Your Tinker SDK version is no longer supported" (or warns
 that it is outdated), upgrade the client with `pip install -U tinker`; `idealens[tinker]` needs version 0.33.1 or later.
@@ -263,6 +286,55 @@ which read the document itself.
 | [ProseLens-ModernBERT-L](https://huggingface.co/rishanthrajendhran/ProseLens-ModernBERT-L) | document | hf |
 | [IdeaLens-LogisticClassifier](https://huggingface.co/rishanthrajendhran/IdeaLens-LogisticClassifier) | outline | logistic |
 | [IdeaLens-LogisticClassifier-PerItem](https://huggingface.co/rishanthrajendhran/IdeaLens-LogisticClassifier-PerItem) | each outline item | logistic |
+
+### Inkling outline extractors (format classification + outline extraction)
+
+| Extractor | Outlines | Default thresholds | Own calibrated thresholds |
+|---|---|---|---|
+| [IdeaLens-Extractor-Inkling-2-Mini](https://huggingface.co/rishanthrajendhran/IdeaLens-Extractor-Inkling-2-Mini) (`--provider inkling`) | raw (drop-in for Gemini 3.7 Flash) | shipped Gemini (`thresholds.json`) | `--thresholds inkling` / `inkling-gold` |
+| [IdeaLens-Extractor-Inkling-2-Mini-Paraphrased](https://huggingface.co/rishanthrajendhran/IdeaLens-Extractor-Inkling-2-Mini-Paraphrased) (`--provider inkling-paraphrased`) | paraphrased (`deleaked`) | shipped Gemini (`thresholds.json`) | `--thresholds inkling-paraphrased` / `inkling-paraphrased-gold` |
+
+Full 4-quadrant results (39,611 docs, scored with `IdeaLens`, FPR target `0.01`; lower is better on Q1/Q4, higher is better on Q2/Q3):
+
+**Global `@ 0.01`:**
+
+| Benchmark | Raw (own cal `0.0601`) | Raw (shipped Gemini `0.1371`) | Paraphrased (own cal `0.0489`) | Paraphrased (shipped Gemini `0.1371`) | Gemini 3.7 Flash ref (`0.1371`) |
+|---|---:|---:|---:|---:|---:|
+| Q1 pool (macro, 19 evals) | 0.34% | 0.59% | 0.62% | 1.31% | 0.56% |
+| Q1 pool (micro, 11,542) | 0.33% | 0.58% | 0.60% | 1.28% | 0.55% |
+| Q1 storyscope | 0.00% | 0.00% | 0.00% | 0.47% | 0.16% |
+| Q2 t31 (50) | 44.00% | 54.00% | 36.00% | 38.00% | 68.00% |
+| Q3 pool (macro, 19 evals) | 85.09% | 88.90% | 79.13% | 85.26% | 88.66% |
+| Q3 pool (micro) | 80.53% | 84.94% | 74.42% | 80.62% | 84.87% |
+| Q3 attacked (4,007) | 81.06% | 85.35% | 77.39% | 83.38% | 84.15% |
+| Q3 storyscope (663) | 92.01% | 93.97% | 77.38% | 84.31% | 96.08% |
+| Q3 test32 (985) | 39.49% | 46.80% | 12.59% | 18.88% | 60.91% |
+| Q4 pool (macro) | 4.59% | 6.56% | 4.69% | 7.24% | 5.36% |
+| Q4 pool (micro) | 4.02% | 5.95% | 3.95% | 6.68% | 4.87% |
+| Q4 humanized (1,299) | 0.69% | 1.16% | 0.85% | 2.69% | 1.31% |
+
+**Per-Format `@ 0.01`:**
+
+| Benchmark | Raw (own cal) | Raw (shipped Gemini) | Paraphrased (own cal) | Paraphrased (shipped Gemini) | Gemini 3.7 Flash ref |
+|---|---:|---:|---:|---:|---:|
+| Q1 pool (macro, 19 evals) | 1.08% | 1.29% | 1.49% | 2.85% | 1.83% |
+| Q1 pool (micro, 11,542) | 1.07% | 1.22% | 1.44% | 2.69% | 1.75% |
+| Q1 storyscope | 0.62% | 0.31% | 0.93% | 0.93% | 0.62% |
+| Q2 t31 (50) | 70.00% | 64.00% | 42.00% | 52.00% | 80.00% |
+| Q3 pool (macro, 19 evals) | 90.57% | 91.63% | 85.98% | 89.09% | 91.65% |
+| Q3 pool (micro) | 87.09% | 88.55% | 81.28% | 84.97% | 89.51% |
+| Q3 attacked (4,007) | 85.87% | 87.97% | 81.76% | 86.62% | 84.35% |
+| Q3 storyscope (663) | 96.83% | 96.08% | 89.89% | 90.50% | 97.89% |
+| Q3 test32 (985) | 59.80% | 54.92% | 24.26% | 25.79% | 74.21% |
+| Q4 pool (macro) | 8.14% | 9.51% | 7.45% | 10.41% | 8.58% |
+| Q4 pool (micro) | 7.52% | 8.77% | 7.03% | 10.23% | 7.67% |
+| Q4 humanized (1,299) | 1.93% | 2.77% | 3.00% | 5.23% | 2.83% |
+
+**Tradeoffs:** Under `global @ 0.01`, Raw with the default shipped Gemini cut (`0.1371`) closely matches Gemini 3.7 Flash
+(Q3 macro `88.90%` vs `88.66%`, Q1 macro `0.59%` vs `0.56%`, paired `r = 0.9523`, `rho = 0.9441`). Opting into
+`--thresholds inkling` makes `global @ 0.01` more conservative (`0.0601`: lower Q1/Q4 FPR, ~3.8 points lower Q3 macro TPR),
+and strictly improves `per_format @ 0.01` (lower Q1/Q4 FPR and higher Q2 `t31` and Q3 `test32`). For Paraphrased outlines,
+shipped Gemini cuts inflate Q1/Q4 FPR (`1.31%`/`2.85%` Q1 macro), so `--thresholds inkling-paraphrased` is recommended.
 
 Per-item models score each item and pool the item scores by their mean log-odds. Each model uses its own backend
 unless you pass `--backend`.

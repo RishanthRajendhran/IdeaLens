@@ -10,8 +10,11 @@ The published thresholds assume the default: few-shot extraction by gemini-3.7-f
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
+
 from . import formats as F
 from . import parse, prompts, runner
+from .inkling import InklingProvider
 from .outline import Outline
 from .providers import make as make_provider
 
@@ -37,6 +40,8 @@ def extract(texts, formats, provider=None, few_shot: bool = True, mode: str = "o
     if len(formats) != len(texts):
         raise ValueError("formats must match texts")
     prov = provider if provider is not None and not isinstance(provider, str) else make_provider(provider or "gemini")
+    if isinstance(prov, InklingProvider):
+        return _extract_inkling(texts, formats, prov, mode, workers, log)
     out: list[Outline | None] = [None] * len(texts)
     todo = {}
     for i, (t, f) in enumerate(zip(texts, formats)):
@@ -82,3 +87,29 @@ def extract(texts, formats, provider=None, few_shot: bool = True, mode: str = "o
                 tot[k] = tot.get(k, 0) + (v or 0)
         out[i].meta["usage"] = tot
     return out
+
+
+def _extract_inkling(texts, formats, prov: InklingProvider, mode: str, workers: int, log) -> list[Outline]:
+    if mode == "batch":
+        raise NotImplementedError(f"{prov.name} has no batch mode; use mode='online'")
+    log(f"extracting {len(texts):,} outline(s) with {prov.name} ({prov.model})")
+
+    def one(item):
+        t, f = item
+        if isinstance(f, F.FormatAssignment):
+            if f.format is None:
+                return Outline([], None, meta={"provider": prov.name, "model": prov.model,
+                                               "error": f"document has no usable format ({f.error or 'out of scope'})"})
+            in_fmt = f.format
+        elif f in (None, ""):
+            in_fmt = None  # Format: Auto (single-pass format classification + outline extraction)
+        else:
+            try:
+                in_fmt = F.resolve(f)
+            except F.FormatError as e:
+                return Outline([], None, meta={"provider": prov.name, "model": prov.model, "error": str(e)})
+        outline, _ = prov.extract_one(t, fmt=in_fmt)
+        return outline
+
+    with ThreadPoolExecutor(max(1, workers)) as ex:
+        return list(ex.map(one, zip(texts, formats)))

@@ -24,6 +24,22 @@ _TABLES = {"per_format": "format", "per_topic": "topic"}
 #: What the published cuts assume about how outlines were made. Departures are warned about, not refused.
 REPO_PROVENANCE = {"extractor_model": "gemini-3.7-flash", "few_shot": True}
 
+#: Named threshold shortcuts downloaded from the Inkling extractor Hugging Face repos on demand.
+#: Detector() still defaults to the detector repo's shipped Gemini thresholds unless callers pass one of these.
+BUILTIN_THRESHOLDS = {
+    "inkling": ("rishanthrajendhran/IdeaLens-Extractor-Inkling-2-Mini", "thresholds_auto_format.json"),
+    "inkling-raw": ("rishanthrajendhran/IdeaLens-Extractor-Inkling-2-Mini", "thresholds_auto_format.json"),
+    "inkling-gold": ("rishanthrajendhran/IdeaLens-Extractor-Inkling-2-Mini", "thresholds_gold_format.json"),
+    "inkling-paraphrased": (
+        "rishanthrajendhran/IdeaLens-Extractor-Inkling-2-Mini-Paraphrased",
+        "thresholds_auto_format.json",
+    ),
+    "inkling-paraphrased-gold": (
+        "rishanthrajendhran/IdeaLens-Extractor-Inkling-2-Mini-Paraphrased",
+        "thresholds_gold_format.json",
+    ),
+}
+
 
 def profiles_dir() -> Path:
     base = os.environ.get("IDEALENS_HOME") or os.path.join(
@@ -55,14 +71,23 @@ class Thresholds:
 
     @classmethod
     def load(cls, ref: str | os.PathLike) -> "Thresholds":
-        """A thresholds JSON file, or the name of a saved profile."""
+        """A thresholds JSON file, a built-in extractor name (e.g. 'inkling'), or a saved profile."""
+        key = str(ref)
+        if key in BUILTIN_THRESHOLDS:
+            from huggingface_hub import hf_hub_download
+            repo, filename = BUILTIN_THRESHOLDS[key]
+            path = hf_hub_download(repo, filename)
+            return cls(json.loads(Path(path).read_text()), source=f"repo:{repo}/{filename}")
         p = Path(ref)
         if p.suffix == ".json" or p.exists():
             return cls(json.loads(p.read_text()), source=f"file:{p}")
         prof = profiles_dir() / f"{ref}.json"
         if prof.exists():
             return cls(json.loads(prof.read_text()), source=f"profile:{ref}")
-        raise FileNotFoundError(f"no thresholds file or saved profile named {ref!r} (profiles live in {profiles_dir()})")
+        raise FileNotFoundError(
+            f"no thresholds file, built-in name ({', '.join(BUILTIN_THRESHOLDS)}), or saved profile named {ref!r} "
+            f"(profiles live in {profiles_dir()})"
+        )
 
     def save(self, path: str | os.PathLike) -> Path:
         p = Path(path); p.parent.mkdir(parents=True, exist_ok=True)

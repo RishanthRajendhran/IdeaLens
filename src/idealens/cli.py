@@ -87,7 +87,10 @@ def _provider(a):
         kw = {"base_url": a.base_url, "api_key": a.api_key}
     elif a.provider == "anthropic":
         kw = {"fallbacks": not a.no_fallbacks}
-    if a.max_output_tokens and a.provider in ("openai", "openrouter", "compatible", "anthropic"):
+    elif a.provider in ("inkling", "inkling-paraphrased"):
+        kw = {k: v for k, v in (("base_url", a.base_url), ("api_key", a.api_key),
+                                ("tinker_path", getattr(a, "tinker_path", None))) if v}
+    if a.max_output_tokens and a.provider in ("openai", "openrouter", "compatible", "anthropic", "inkling", "inkling-paraphrased"):
         kw["max_output_tokens"] = a.max_output_tokens
     return make(a.provider, a.llm_model, **kw)
 
@@ -95,7 +98,13 @@ def _provider(a):
 def _default_model(a):
     from .providers.gemini import DEFAULT_MODEL
     from .providers.anthropic import DEFAULT_MODEL as CLAUDE
-    return a.llm_model or {"gemini": DEFAULT_MODEL, "vertex": DEFAULT_MODEL, "anthropic": CLAUDE}.get(a.provider)
+    from .inkling import INKLING_HF_REPOS
+    return a.llm_model or {
+        "gemini": DEFAULT_MODEL,
+        "vertex": DEFAULT_MODEL,
+        "anthropic": CLAUDE,
+        **INKLING_HF_REPOS,
+    }.get(a.provider)
 
 
 def _dry_run(a, records, need_classify, extract=True):
@@ -108,13 +117,19 @@ def _dry_run(a, records, need_classify, extract=True):
         f = f.format if isinstance(f, F.FormatAssignment) else (F.resolve(f) if f else None)
         fmts.append(f)
     # build every request exactly as a real run would (validates formats and inputs), then estimate
+    is_inkling = a.provider in ("inkling", "inkling-paraphrased") or getattr(a, "method", None) in ("inkling", "inkling-paraphrased")
+    if is_inkling:
+        need_classify = [False] * len(records)
+        few_shot = False
+    else:
+        few_shot = not getattr(a, "no_few_shot", False)
     for t, f in zip(texts, fmts):
-        if f and extract:
-            prompts.extraction_prompt(t, f, not getattr(a, "no_few_shot", False))
-        elif not f:
+        if f and extract and not is_inkling:
+            prompts.extraction_prompt(t, f, few_shot)
+        elif not f and not is_inkling:
             prompts.classification_prompt(t)
     r = estimate(texts, fmts, need_classify=need_classify, provider=a.provider, model=_default_model(a) or "?",
-                 few_shot=not getattr(a, "no_few_shot", False), mode=a.mode, extract=extract,
+                 few_shot=few_shot, mode=a.mode, extract=extract,
                  price_in=a.price_in, price_out=a.price_out, price_cached=a.price_cached,
                  scoring_backend=_scoring_backend(a), detector_input=_detector_input(a))
     print(format_report(r))
@@ -173,9 +188,10 @@ def cmd_classify(a):
     from .classify import classify
     todo = _todo(a, _classify_failed)
     if a.dry_run:
-        return _dry_run(a, todo, [True] * len(todo), extract=False) if a.method == "llm" else \
-            print(f"weborganizer runs locally: no API cost ({len(todo):,} documents)")
-    prov = _provider(a) if a.method == "llm" else None
+        if a.method == "weborganizer":
+            return print(f"weborganizer runs locally: no API cost ({len(todo):,} documents)")
+        return _dry_run(a, todo, [True] * len(todo), extract=False)
+    prov = _provider(a) if (a.method == "llm" or a.provider in ("inkling", "inkling-paraphrased")) else None
     for chunk in _chunks(todo, a):
         res = classify([r[a.text_field] for r in chunk], [r.get(a.url_field, "") or "" for r in chunk], a.method,
                        force_fit=not a.no_force_fit, provider=prov, mode=a.mode, workers=a.workers, device=a.device,
@@ -313,11 +329,13 @@ def build_parser():
 
     def llm(p):
         p.add_argument("--provider", default="gemini",
-                       choices=["gemini", "vertex", "openai", "anthropic", "openrouter", "compatible"])
+                       choices=["gemini", "vertex", "openai", "anthropic", "openrouter", "compatible",
+                                "inkling", "inkling-paraphrased"])
         p.add_argument("--llm-model", help="default gemini-3.7-flash (the extractor the published cuts assume); "
-                                           "claude-opus-5-5 for anthropic; required for the others")
-        p.add_argument("--base-url", help="compatible: the endpoint, e.g. http://localhost:8000/v1")
-        p.add_argument("--api-key", help="compatible: the endpoint's key, if it needs one")
+                                           "claude-opus-5-5 for anthropic; HF repo or served model name for inkling")
+        p.add_argument("--base-url", help="compatible/inkling: the endpoint, e.g. http://localhost:8000/v1")
+        p.add_argument("--api-key", help="compatible/inkling: the endpoint's key, if it needs one")
+        p.add_argument("--tinker-path", help="inkling: override the public Tinker sampler checkpoint path")
         p.add_argument("--strict-json", action="store_true", help="openrouter: only hosts that enforce the JSON schema")
         p.add_argument("--route-to", help="openrouter: comma-separated hosts to use, in order, with no fallback")
         p.add_argument("--full-precision", action="store_true", help="openrouter: exclude quantised hosts")
@@ -334,7 +352,7 @@ def build_parser():
         p.add_argument("--text-field", default="text"); p.add_argument("--url-field", default="url")
 
     def classify_opts(p):
-        p.add_argument("--method", default="llm", choices=["llm", "weborganizer"])
+        p.add_argument("--method", default="llm", choices=["llm", "weborganizer", "inkling", "inkling-paraphrased"])
         p.add_argument("--device", default="cpu", help="weborganizer only")
 
     def scoring(p):
@@ -346,7 +364,9 @@ def build_parser():
         p.add_argument("--weights", help="local weights directory instead of the model repo")
         p.add_argument("--fpr", type=float, default=0.01)
         p.add_argument("--scheme", default="global", help="global, per_format, per_topic or group:<field>")
-        p.add_argument("--thresholds", help="thresholds JSON file or saved profile name (default: the model repo's)")
+        p.add_argument("--thresholds", help="thresholds JSON file, built-in name (inkling, inkling-gold, "
+                                            "inkling-paraphrased, inkling-paraphrased-gold), or saved profile "
+                                            "(default: the model repo's shipped Gemini thresholds)")
         p.add_argument("--group-by", nargs="*", default=[], help="record fields that have their own cuts in --thresholds")
 
     p = sub.add_parser("classify", help="assign each document one of the eight formats")

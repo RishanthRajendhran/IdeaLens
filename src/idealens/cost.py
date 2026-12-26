@@ -41,6 +41,12 @@ PRICES = {
     ("anthropic", "claude-opus-5-5"): {"in": 4.0, "cached_in": 0.20, "cache_write": 5.0, "out": 20.0, "batch": True},
     ("anthropic", "claude-sonnet-5-5"): {"in": 2.0, "cached_in": 0.20, "cache_write": 2.5, "out": 10.0, "batch": True},
     ("anthropic", "claude-haiku-4-5"): {"in": 1.0, "cached_in": 0.10, "cache_write": 1.25, "out": 5.0, "batch": True},
+    ("inkling", "rishanthrajendhran/IdeaLens-Extractor-Inkling-2-Mini"): {
+        "in": 0.0, "cached_in": 0.0, "out": 0.0, "batch": False,
+    },
+    ("inkling-paraphrased", "rishanthrajendhran/IdeaLens-Extractor-Inkling-2-Mini-Paraphrased"): {
+        "in": 0.0, "cached_in": 0.0, "out": 0.0, "batch": False,
+    },
 }
 # measured scoring throughput (one A100 80GB, IdeaLens-NoParaphrase calibration outlines)
 SCORING_TOKENS_PER_S = {"vllm": 26_585, "hf": 2.79 * 640}
@@ -195,6 +201,8 @@ def _notes(provider, model, p, batch, max_prompt_tokens=None):
                 notes.append(f"{model} caps replies at {int(cap):,} tokens; extraction replies (visible + reasoning) "
                              f"reached about {need:,.0f} at the 90th percentile in the corpus build, so some replies "
                              f"may be cut off (they are retried, then marked failed)")
+    if provider in ("inkling", "inkling-paraphrased"):
+        notes.append("Inkling-2-Mini on Tinker is free tier as of 2026-12-26 ($0.00/M tokens); single-pass `run` skips a separate classify call")
     if not (provider in ("gemini", "vertex") and model == "gemini-3.7-flash"):
         notes.append("token counts are gemini-3.7-flash measurements used as a proxy for this model")
     if not p:
