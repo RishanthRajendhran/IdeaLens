@@ -93,9 +93,13 @@ df["ai"] = df["verdict"].map(lambda v: v and v["ai"])
 print(df[["id", "p_human", "ai", "format"]])
 ```
 
-**Cost.** Scoring on Tinker costs about $0.50 per 1,000 documents for IdeaLens at list price. Outline extraction is
-the larger cost (about $0.03 per document with Gemini in batch mode); `--dry-run` prices both before you send
-anything. ProseLens reads the document directly and needs no extraction:
+**Cost.** On Tinker, the default raw Inkling outline extractor is currently free tier (`$0.00` per 1,000 documents;
+about `$0.50-$0.95` per 1,000 docs if billed at Inkling 2 Mini paid-tier rates of `$0.15/M` prefill, `$0.015/M` cached,
+and `$0.50/M` sample). Paraphrased Inkling is also free tier (`~$0.72-$1.00` per 1,000 docs at paid-tier rates).
+Scoring with IdeaLens on Tinker costs about `$0.24` (50% promo) to `$0.47` (list) per 1,000 documents, giving an
+end-to-end total of roughly **`$0.24-$0.47` per 1,000 docs** with no GPU (versus `~$16.42-$31.44` batch or
+`~$32.84-$62.88` online with Gemini 3.7 Flash). `--dry-run` prices any run before you send anything. ProseLens reads
+the document directly and needs no extraction:
 `idealens score docs.jsonl -o prose.jsonl --model ProseLens --backend tinker`.
 
 ---

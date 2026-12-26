@@ -393,9 +393,23 @@ skipped. `idealens run --check-format` classifies anyway and reports disagreemen
 ## Cost
 
 `--dry-run` estimates the tokens and cost of a run before anything is sent, and `idealens cost output.jsonl` totals
-a finished one. Extraction dominates: the prompt carries six worked examples, and reasoning tokens make up most of
-the output. Batch mode (`--mode batch`) costs half as much where the provider has a batch API (Gemini on Vertex,
-OpenAI, Anthropic); not every model is served by it.
+a finished one. With Gemini 3.7 Flash, extraction dominates because the prompt carries six worked examples and reasoning
+tokens make up most of the output. Batch mode (`--mode batch`) costs half as much where the provider has a batch API
+(Gemini on Vertex, OpenAI, Anthropic); not every model is served by it. With the Inkling-2-Mini extractors on Tinker
+(default for `--backend tinker`), extraction omits few-shot examples and reasoning tokens (`effort=0.0`).
+
+Estimated cost per 1,000 documents (as of 2026-12-26; measured from 80K WildOutlines / 39.6K 4-quadrant runs, `idealens.cost.estimate` at ~900 words per doc, and `tinker-docs.thinkingmachines.ai/tinker/models.json`):
+
+| Step / Route | Avg tokens / doc | Cached / 1,000 docs | No cache / 1,000 docs | Notes |
+|---|---:|---:|---:|---|
+| Inkling Raw on Tinker (free tier, current) | ~3.3K-3.6K in, ~580-810 out | **$0.00** | **$0.00** | Published on `:peft:65536:free` |
+| Inkling Raw on Tinker (if paid tier) | ~3.3K-3.6K in, ~580-810 out | **~$0.50-$0.66** | **~$0.79-$0.95** | `$0.15/M` prefill, `$0.015/M` cached, `$0.50/M` sample |
+| Inkling Paraphrased on Tinker (free tier, current) | ~3.6K in, ~910 out | **$0.00** | **$0.00** | Published on `:peft:65536:free` |
+| Inkling Paraphrased on Tinker (if paid tier) | ~3.6K in, ~910 out | **~$0.72** | **~$1.00** | `$0.15/M` prefill, `$0.015/M` cached, `$0.50/M` sample |
+| Gemini 3.7 Flash (online, classify + few-shot extract) | ~45K in, ~6.9K out+reas | **~$32.84** | **~$62.88** | Rates double 2027-01-01 per Google schedule |
+| Gemini 3.7 Flash (batch, 50% off) | ~45K in, ~6.9K out+reas | **~$16.42** | **~$31.44** | Vertex batch API |
+| IdeaLens scoring on Tinker (`Nemotron-3.5-Lightning-30B-A3B`) | ~640 in x 2 passes | **~$0.24** (50% promo) | **~$0.47** (list) | List `$0.368/M` prefill; `$0.184/M` promo |
+| **End-to-end on Tinker (Inkling Raw + IdeaLens)** | single-pass + score | **~$0.24-$0.47** | **~$0.47** | No GPU; ~$0.74-$1.42 if Inkling moves to paid tier |
 
 ## Hardware
 
