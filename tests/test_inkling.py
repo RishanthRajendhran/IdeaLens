@@ -245,3 +245,61 @@ def test_cli_dry_run_and_run_inkling(tmp_path, monkeypatch, capsys):
     cli.main(["run", str(src), "-o", str(tmp_path / "out.jsonl"), "--provider", "inkling"])
     rows = [json.loads(l) for l in open(tmp_path / "out.jsonl")]
     assert len(rows) == 1 and rows[0]["format"] == "News Article" and len(sp.calls) == 1
+
+
+def test_tinker_backend_defaults_to_inkling(tmp_path, monkeypatch, capsys):
+    from pathlib import Path
+    from idealens import pipeline
+    from idealens.providers import Provider
+
+    class FakeTinkerBackend(FakeBackend):
+        name = "tinker"
+
+    th = il.Thresholds(json.loads((Path(__file__).parent / "data/idealens_thresholds.json").read_text()), "test")
+    det_tinker = il.Detector("IdeaLens", backend=FakeTinkerBackend(), thresholds=th)
+
+    # provider=None with tinker backend defaults to single-pass inkling
+    sp = FakeInklingProvider()
+    seen = {}
+
+    def fake_make(name, *args, **kw):
+        seen["name"] = name
+        return sp
+
+    monkeypatch.setattr(pipeline, "make_provider", fake_make)
+    recs = il.run(["Council voted on library."], det_tinker)
+    assert seen["name"] == "inkling"
+    assert len(sp.calls) == 1
+    assert recs[0]["format_method"] == "inkling"
+
+    # Explicit non-Inkling provider still overrides the tinker default
+    class ExplicitLLM(Provider):
+        name, model = "fake-explicit", "fake-1"
+
+        def __init__(self):
+            self.calls = []
+
+        def generate(self, p):
+            self.calls.append(p.kind)
+            if p.kind == "classify":
+                return Reply("News Article", {"input": 3, "output": 1})
+            role = sorted(il.extract.__globals__["prompts"].assets.extraction()["formats"]["News Article"]["role_names"])[0]
+            body = json.dumps({"document_description": "d", "global_themes": ["t"],
+                               "items": [{"role_name": role, "content": "idea", "verbatim": False}]})
+            return Reply(body, {"input": 10, "output": 5})
+
+    explicit = ExplicitLLM()
+    recs2 = il.run(["Council voted on library."], det_tinker, provider=explicit)
+    assert explicit.calls == ["classify", "extract"]
+    assert recs2[0]["format_method"] == "llm"
+
+    # CLI --backend tinker --dry-run defaults to inkling; explicit --provider gemini overrides
+    src = tmp_path / "docs.jsonl"
+    src.write_text(json.dumps({"id": "d1", "text": "Council voted on library."}) + "\n")
+    cli.main(["run", str(src), "-o", str(tmp_path / "o1.jsonl"), "--backend", "tinker", "--dry-run"])
+    out_default = capsys.readouterr().out
+    assert "inkling/" in out_default and "Inkling-2-Mini on Tinker is free tier" in out_default
+
+    cli.main(["run", str(src), "-o", str(tmp_path / "o2.jsonl"), "--backend", "tinker", "--provider", "gemini", "--dry-run"])
+    out_gemini = capsys.readouterr().out
+    assert "gemini/gemini-3.7-flash" in out_gemini

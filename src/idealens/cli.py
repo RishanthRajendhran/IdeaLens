@@ -75,36 +75,44 @@ def _write(a, recs):
             fh.write(json.dumps(r, ensure_ascii=False) + "\n")
 
 
+def _effective_provider(a) -> str:
+    if getattr(a, "provider", None):
+        return a.provider
+    return "inkling" if getattr(a, "backend", None) == "tinker" else "gemini"
+
+
 def _provider(a):
     from .providers import make
+    provider = _effective_provider(a)
     kw = {}
-    if a.provider == "vertex":
+    if provider == "vertex":
         kw = {k: v for k, v in (("project", a.project), ("location", a.location), ("gcs_bucket", a.gcs_bucket)) if v}
-    elif a.provider == "openrouter":
+    elif provider == "openrouter":
         kw = {"strict_json": a.strict_json, "full_precision": a.full_precision,
               "providers": a.route_to.split(",") if a.route_to else None}
-    elif a.provider == "compatible":
+    elif provider == "compatible":
         kw = {"base_url": a.base_url, "api_key": a.api_key}
-    elif a.provider == "anthropic":
+    elif provider == "anthropic":
         kw = {"fallbacks": not a.no_fallbacks}
-    elif a.provider in ("inkling", "inkling-paraphrased"):
+    elif provider in ("inkling", "inkling-paraphrased"):
         kw = {k: v for k, v in (("base_url", a.base_url), ("api_key", a.api_key),
                                 ("tinker_path", getattr(a, "tinker_path", None))) if v}
-    if a.max_output_tokens and a.provider in ("openai", "openrouter", "compatible", "anthropic", "inkling", "inkling-paraphrased"):
+    if a.max_output_tokens and provider in ("openai", "openrouter", "compatible", "anthropic", "inkling", "inkling-paraphrased"):
         kw["max_output_tokens"] = a.max_output_tokens
-    return make(a.provider, a.llm_model, **kw)
+    return make(provider, a.llm_model, **kw)
 
 
 def _default_model(a):
     from .providers.gemini import DEFAULT_MODEL
     from .providers.anthropic import DEFAULT_MODEL as CLAUDE
     from .inkling import INKLING_HF_REPOS
+    provider = _effective_provider(a)
     return a.llm_model or {
         "gemini": DEFAULT_MODEL,
         "vertex": DEFAULT_MODEL,
         "anthropic": CLAUDE,
         **INKLING_HF_REPOS,
-    }.get(a.provider)
+    }.get(provider)
 
 
 def _dry_run(a, records, need_classify, extract=True):
@@ -117,7 +125,8 @@ def _dry_run(a, records, need_classify, extract=True):
         f = f.format if isinstance(f, F.FormatAssignment) else (F.resolve(f) if f else None)
         fmts.append(f)
     # build every request exactly as a real run would (validates formats and inputs), then estimate
-    is_inkling = a.provider in ("inkling", "inkling-paraphrased") or getattr(a, "method", None) in ("inkling", "inkling-paraphrased")
+    provider = _effective_provider(a)
+    is_inkling = provider in ("inkling", "inkling-paraphrased") or getattr(a, "method", None) in ("inkling", "inkling-paraphrased")
     if is_inkling:
         need_classify = [False] * len(records)
         few_shot = False
@@ -128,7 +137,7 @@ def _dry_run(a, records, need_classify, extract=True):
             prompts.extraction_prompt(t, f, few_shot)
         elif not f and not is_inkling:
             prompts.classification_prompt(t)
-    r = estimate(texts, fmts, need_classify=need_classify, provider=a.provider, model=_default_model(a) or "?",
+    r = estimate(texts, fmts, need_classify=need_classify, provider=provider, model=_default_model(a) or "?",
                  few_shot=few_shot, mode=a.mode, extract=extract,
                  price_in=a.price_in, price_out=a.price_out, price_cached=a.price_cached,
                  scoring_backend=_scoring_backend(a), detector_input=_detector_input(a))
@@ -191,7 +200,7 @@ def cmd_classify(a):
         if a.method == "weborganizer":
             return print(f"weborganizer runs locally: no API cost ({len(todo):,} documents)")
         return _dry_run(a, todo, [True] * len(todo), extract=False)
-    prov = _provider(a) if (a.method == "llm" or a.provider in ("inkling", "inkling-paraphrased")) else None
+    prov = _provider(a) if (a.method == "llm" or _effective_provider(a) in ("inkling", "inkling-paraphrased")) else None
     for chunk in _chunks(todo, a):
         res = classify([r[a.text_field] for r in chunk], [r.get(a.url_field, "") or "" for r in chunk], a.method,
                        force_fit=not a.no_force_fit, provider=prov, mode=a.mode, workers=a.workers, device=a.device,
@@ -328,9 +337,10 @@ def build_parser():
         p.add_argument("--chunk", type=int, default=500, help="records per call batch and per output flush (online)")
 
     def llm(p):
-        p.add_argument("--provider", default="gemini",
+        p.add_argument("--provider", default=None,
                        choices=["gemini", "vertex", "openai", "anthropic", "openrouter", "compatible",
-                                "inkling", "inkling-paraphrased"])
+                                "inkling", "inkling-paraphrased"],
+                       help="default: inkling when --backend tinker, otherwise gemini")
         p.add_argument("--llm-model", help="default gemini-3.7-flash (the extractor the published cuts assume); "
                                            "claude-opus-5-5 for anthropic; HF repo or served model name for inkling")
         p.add_argument("--base-url", help="compatible/inkling: the endpoint, e.g. http://localhost:8000/v1")

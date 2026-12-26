@@ -64,6 +64,8 @@ def run(texts, detector, formats=None, urls=None, ids=None, topics=None, groups=
     n = len(texts)
     given = list(formats) if isinstance(formats, (list, tuple)) else [formats] * n
     doc_model = detector.spec.input == "document"
+    if provider is None and not doc_model and getattr(detector.backend, "name", None) == "tinker":
+        provider = "inkling"
     use_inkling_single_pass = (not doc_model) and is_inkling_provider(provider)
     if use_inkling_single_pass:
         prov = provider if isinstance(provider, InklingProvider) else make_provider(provider)

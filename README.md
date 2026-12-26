@@ -109,7 +109,8 @@ troubleshooting) are in the [usage guide](https://github.com/RishanthRajendhran/
 
 IdeaLens and ProseLens are also published on [Tinker](https://thinkingmachines.ai/tinker/), which runs the models on
 its own servers, so any laptop works. Tinker bills your account per token: scoring with IdeaLens costs about $0.50 per
-1,000 documents at list price (the outline extraction costs more; `--dry-run` prices both).
+1,000 documents at list price (outline extraction defaults to Inkling raw on Tinker, free tier as of 2026-12-26;
+`--dry-run` prices both).
 
 1. Sign up at [auth.thinkingmachines.ai/sign-up](https://auth.thinkingmachines.ai/sign-up) and create an API key in the
    Tinker console.
@@ -117,27 +118,29 @@ its own servers, so any laptop works. Tinker bills your account per token: scori
 
 ```bash
 pip install "idealens[tinker]"
-export TINKER_API_KEY=...       # your Tinker key
-export GEMINI_API_KEY=...       # for outline extraction (or another provider, see Credentials)
+export TINKER_API_KEY=...       # your Tinker key (outline extraction defaults to Inkling raw on Tinker)
 idealens run docs.jsonl -o scores.jsonl --backend tinker
 ```
 
-In Python, `il.Detector("IdeaLens", backend="tinker")`. ProseLens works the same way (`--model ProseLens`).
+In Python, `il.run(texts, il.Detector("IdeaLens", backend="tinker"))`. ProseLens works the same way (`--model ProseLens`).
 
-To avoid paying for Gemini/LLM outline extraction too, pass `--provider inkling` (raw extractor, drop-in replacement for
-Gemini 3.7 Flash) or `--provider inkling-paraphrased` (source-independent paraphrased outlines). Both are fine-tuned
-LoRA adapters on `thinkingmachines/Inkling-2-Mini`, run single-pass format classification + outline extraction, and are
-hosted on Tinker (free tier as of 2026-12-26):
+When using `--backend tinker` (or `backend="tinker"`), outline extraction automatically defaults to `provider="inkling"`
+(the raw Inkling-2-Mini LoRA extractor, drop-in replacement for Gemini 3.7 Flash, free tier on Tinker as of 2026-12-26),
+so only `TINKER_API_KEY` is needed. Pass `--provider gemini` to use Gemini 3.7 Flash instead, or `--provider inkling-paraphrased`
+for source-independent paraphrased outlines:
 
 ```bash
-# Single-pass Inkling raw extractor + IdeaLens scorer on Tinker (shipped Gemini thresholds by default)
-idealens run docs.jsonl -o scores.jsonl --provider inkling --backend tinker
+# Single-pass Inkling raw extractor + IdeaLens scorer on Tinker (default; shipped Gemini thresholds)
+idealens run docs.jsonl -o scores.jsonl --backend tinker
 
 # Opt into the extractor's own 80K-calibrated thresholds (recommended with --scheme per_format)
-idealens run docs.jsonl -o scores.jsonl --provider inkling --backend tinker --thresholds inkling --scheme per_format
+idealens run docs.jsonl -o scores.jsonl --backend tinker --thresholds inkling --scheme per_format
 
 # Paraphrased variant (recommended with its own calibrated thresholds)
-idealens run docs.jsonl -o scores.jsonl --provider inkling-paraphrased --backend tinker --thresholds inkling-paraphrased
+idealens run docs.jsonl -o scores.jsonl --backend tinker --provider inkling-paraphrased --thresholds inkling-paraphrased
+
+# Override back to Gemini 3.7 Flash extraction (needs GEMINI_API_KEY)
+idealens run docs.jsonl -o scores.jsonl --backend tinker --provider gemini
 ```
 
 For local GPU serving (vLLM, `>= 32 GB` VRAM recommended), download the adapter from

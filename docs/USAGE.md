@@ -51,10 +51,9 @@ servers. Your laptop only sends the outline and reads back a score.
 
 1. Sign up at [auth.thinkingmachines.ai/sign-up](https://auth.thinkingmachines.ai/sign-up) and create an API key in
    the Tinker console.
-2. Get a key for the LLM that writes the outlines. The default is Gemini 3.7 Flash, the extractor the published
-   thresholds were fitted with: create a key in [Google AI Studio](https://aistudio.google.com/). Any other provider
-   works too (see [scenario 6](#6-keep-documents-on-your-own-machines) and the
-   [Credentials](../README.md#credentials) table).
+2. No separate LLM key is required: `--backend tinker` defaults to `--provider inkling` (the raw Inkling-2-Mini
+   outline extractor on Tinker, free tier as of 2026-12-26). If you prefer Gemini 3.7 Flash instead, pass
+   `--provider gemini` and set `GEMINI_API_KEY` from [Google AI Studio](https://aistudio.google.com/).
 
 **Step 2: install** (Python 3.10 or later):
 
@@ -62,7 +61,6 @@ servers. Your laptop only sends the outline and reads back a score.
 python -m venv idealens-env && source idealens-env/bin/activate
 pip install "idealens[tinker]"
 export TINKER_API_KEY=...
-export GEMINI_API_KEY=...
 ```
 
 Tinker retires old versions of its SDK. If a run stops with "Your Tinker SDK version is no longer supported", run
