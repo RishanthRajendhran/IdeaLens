@@ -210,18 +210,16 @@ drop-in replacement for Gemini 3.7 Flash) or
 [IdeaLens-Extractor-Inkling-2-Mini-Paraphrased](https://huggingface.co/rishanthrajendhran/IdeaLens-Extractor-Inkling-2-Mini-Paraphrased):
 
 ```bash
-# Serve thinkingmachines/Inkling-2-Mini with the LoRA adapter via vLLM (>= 32 GB VRAM)
-vllm serve thinkingmachines/Inkling-2-Mini \
+# Serve the standalone merged BF16 model via vLLM (~49.2 GiB, 1x 80 GB GPU)
+vllm serve rishanthrajendhran/IdeaLens-Extractor-Inkling-2-Mini \
   --tensor-parallel-size 1 \
-  --enable-lora \
-  --lora-modules idealens-extractor=./peft_adapter \
   --reasoning-parser inkling
 
 # Run single-pass format classification + outline extraction against the local GPU server
 idealens run docs.jsonl -o scores.jsonl \
   --provider inkling \
   --base-url http://localhost:8000/v1 \
-  --llm-model idealens-extractor
+  --llm-model rishanthrajendhran/IdeaLens-Extractor-Inkling-2-Mini
 ```
 
 Or run a general open model on any OpenAI-compatible endpoint:

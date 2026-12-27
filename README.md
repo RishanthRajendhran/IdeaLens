@@ -143,11 +143,13 @@ idealens run docs.jsonl -o scores.jsonl --backend tinker --provider inkling-para
 idealens run docs.jsonl -o scores.jsonl --backend tinker --provider gemini
 ```
 
-For local GPU serving (vLLM, `>= 32 GB` VRAM recommended), download the adapter from
+For local GPU serving (vLLM or direct `transformers`, `~49.2 GiB` standalone BF16 weights on 1x 80 GB GPU), use
 [IdeaLens-Extractor-Inkling-2-Mini](https://huggingface.co/rishanthrajendhran/IdeaLens-Extractor-Inkling-2-Mini) or
-[IdeaLens-Extractor-Inkling-2-Mini-Paraphrased](https://huggingface.co/rishanthrajendhran/IdeaLens-Extractor-Inkling-2-Mini-Paraphrased),
-serve `thinkingmachines/Inkling-2-Mini` with `--enable-lora`, and pass `--base-url http://localhost:8000/v1 --llm-model idealens-extractor`
-alongside `--provider inkling` (or `inkling-paraphrased`). See the model cards for full vLLM setup and `tinker_cookbook` key remapping.
+[IdeaLens-Extractor-Inkling-2-Mini-Paraphrased](https://huggingface.co/rishanthrajendhran/IdeaLens-Extractor-Inkling-2-Mini-Paraphrased)
+directly without LoRA flags: `vllm serve rishanthrajendhran/IdeaLens-Extractor-Inkling-2-Mini --reasoning-parser inkling`,
+then pass `--base-url http://localhost:8000/v1 --llm-model rishanthrajendhran/IdeaLens-Extractor-Inkling-2-Mini`
+alongside `--provider inkling` (or `inkling-paraphrased`). Both repos also include `adapter/` and `load_adapter.py`
+for merging the original Tinker LoRA archive into `thinkingmachines/Inkling-2-Mini` in place.
 
 Tinker retires old versions of its SDK. If a run stops with "Your Tinker SDK version is no longer supported" (or warns
 that it is outdated), upgrade the client with `pip install -U tinker`; `idealens[tinker]` needs version 0.33.1 or later.
